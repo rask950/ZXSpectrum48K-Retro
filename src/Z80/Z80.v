@@ -468,71 +468,75 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 	////////////////////////////////////////////////////////////////////////////
 	// First check for last M cycle and process NMI/INT requests
 	
-	if (FSM_LAST_M) begin												// Current instrution complete
+	if (FSM_LAST_M) begin												// Begining last cycle of instruction
+
+		FSM_LAST_T				<= TRUE;								// Mark the last T state of the current instruction
+
+		if (~NMI) begin
+
+			INT_REQ				<= 2'b11;
+
+		end else if (~INT & IFF1) begin
+
+			INT_REQ				<= 2'b10;
+            IFF1           		<= FALSE;
+
+		end else begin
+
+			INT_REQ				<= 2'b00;
+
+		end
+
+	end
+
+	if (FSM_LAST_T) begin												// Current instrution complete
 
 		IX						<= FALSE;								// Clear prefixes
 		IY			 			<= FALSE;
 		BITS					<= FALSE;
+		EXTD					<= FALSE;
+
 		FSM_LAST_M				<= FALSE;
+		FSM_LAST_T				<= FALSE;
 
-		if (~NMI) begin
+		FSM_NEXT_STATE			<= STATE_M1T1H;							// Start next M1 cycle
 
-            EXTD           		<= TRUE;								// STATE for interrupt cycle
-			OPCODE_REG 			<= 8'hFF;
-		   `REG_WZ				<= 16'h0066;							// NMI handler address
-			FSM_NEXT_STATE		<= STATE_NIT1H;							// NMI ack cycle
-
-		end else if (~INT & IFF1) begin
-
-            IFF1           		<= FALSE;
-            EXTD           		<= TRUE;								// STATE for interrupt cycle
-			OPCODE_REG			<= 8'hFE;
-		   `REG_WZ				<= 16'h0038;							// INT 1 handler address
-			FSM_NEXT_STATE		<= STATE_NIT1H;							// INT 1 ack cycle
-
-		end else begin
-
-            EXTD				<= FALSE;								// Clear the EXTD flag for next instruction
-			FSM_NEXT_STATE		<= STATE_M1T1H;							// Start next M1 cycle
-
-		end
-
-	end else begin
+	end
 
 	////////////////////////////////////////////////////////////////////////////
 	// Main instruction decode and execution
 	
-	casez({ IY|IX, EXTD, BITS, OPCODE_REG })
+	casez({ IY|IX, EXTD, BITS, OPCODE_REG })							// 11 bit PLA code match
 
 	////////////////////////////////////////////////////////////////////////////
 	// Instruction prefixes
 
 	PLA_PF_IXIY: begin													// M1(4) IX/IY [DD/FD]
 		if (FSM_STATE == STATE_M1T4L) begin
-		  { IX, IY }			<= { OPCODE_REG[5], ~OPCODE_REG[5] };	// Set either IX or IY but not both
-			FSM_NEXT_STATE.T 	<= STATE_T1H;							// Move next to M1 WITHOUT checking for interrupts
+		  { IX, IY }			<= { OPCODE_REG[5], ~OPCODE_REG[5] };	// Set either IX or IY
+			FSM_NEXT_STATE.T 	<= STATE_T1H;							// Move on to next M1 WITHOUT checking for interrupts
 		end
 	end
 
 	PLA_PF_EXTD: begin													// M1(4) EXTD [ED]
 		if (FSM_STATE == STATE_M1T4L) begin
 			EXTD				<= TRUE;								// Set the flag and get next opcode
-			FSM_NEXT_STATE.T	<= STATE_T1H;							// Move next to M1 WITHOUT checking for interrupts
+			FSM_NEXT_STATE.T	<= STATE_T1H;							// Move on to next M1 WITHOUT checking for interrupts
 		end
 	end
 
 	PLA_PF_BITS: begin													// M1(4) BITS only [CB]
 		if (FSM_STATE == STATE_M1T4L) begin
 			BITS				<= TRUE;								// Set the flag and get next opcode
-			FSM_NEXT_STATE.T	<= STATE_M1T1H;							// Move next to M1 WITHOUT checking for interrupts
+			FSM_NEXT_STATE.T	<= STATE_M1T1H;							// Move on to next M1 WITHOUT checking for interrupts
 		end
 	end
 
-	PLA_PF_BTXY: begin													// M1(4) BITS with IX/IY [CB]
+	PLA_PF_BTXY: begin													// M1(4) BITS with IX/IY (DD/FD)[CB]
 		
 		case(FSM_STATE)
 
-		STATE_M1T4L: begin												// M1 that read the CB prefix
+		STATE_M1T4L: begin												// M1 cycle that read the CB prefix, prepare for displacement read
 			FSM_NEXT_STATE		<= STATE_MR1T1H;
 		end
 
@@ -546,7 +550,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 		   `REG_PC				<= INC_OUT;								// PC + 1
 			ALU_OP2				<= DATA_BUS;							// Pick up the displacement into ALU
 			BITS				<= TRUE;								// Set the BITS flag
-			FSM_NEXT_STATE		<= STATE_M1T1H;							// Go directly to another M1 for opcode
+			FSM_NEXT_STATE		<= STATE_M1T1H;							// Move on to next M1 WITHOUT checking for interrupts
 		end
 
 		endcase
