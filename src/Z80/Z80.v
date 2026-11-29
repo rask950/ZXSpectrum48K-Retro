@@ -34,6 +34,7 @@ module ZX_Spectrum_Z80 (
 	FSM_REG						FSM_NEXT_STATE;							// CPU state next clock
 
 	reg	    					FSM_LAST_M;								// Indicates last M cycle of instruction
+	reg	    					FSM_LAST_T;								// Indicates last T cycle of instruction
 
 	reg					[ 7: 0]	OPCODE_REG;								// Opcode read from memory
 
@@ -43,6 +44,7 @@ module ZX_Spectrum_Z80 (
 	reg							EXTD;
 
 	reg					[ 1: 0]	INT_MODE;								// Interrupt mode 0-2
+	reg					[ 1: 0]	INT_ACK;								// Interrupt acknowledge (01=INT 10=NMI)
 	reg							IFF1;									// Interrupt enabled FF 1
 	reg							IFF2;									// and 2
 	reg							EXA;									// Selects AF or AF'
@@ -60,8 +62,10 @@ initial begin
 	FSM_STATE					= STATE_IDLE;							// Initialise FSM
 	FSM_NEXT_STATE				= STATE_M1T1H;
 	FSM_LAST_M					= FALSE;
+	FSM_LAST_T					= FALSE;
 
 	INT_MODE					= 0;									// Interrupt mode 0-2
+	INT_ACK						= 2'b0;									// Interrupt acknowledge (01=INT 10=NMI)
 	IFF1						= FALSE;								// Interrupt enabled FF 1
 	IFF2						= FALSE;								// and 2
 	EXA							= FALSE;								// AF/AF'
@@ -177,6 +181,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 		`REG_PC					<= 0;									// Execution restarts here
 
 		INT_MODE				<= 0;									// Interrupt mode 0-2
+		INT_ACK					<= 2'b00;								// No interrupts in progress
 		IFF1					<= FALSE;								// Interrupt enabled FF 1
 		IFF2					<= FALSE;								// and 2
 		EXA						<= FALSE;								// AF/AF'
@@ -189,7 +194,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		FSM_NEXT_STATE			<= STATE_M1T1H;							// Initialist state to begin M1
 		FSM_LAST_M				<= FALSE;
-
+		FSM_LAST_T				<= FALSE;
     end
 
 	casez(FSM_STATE)													// Beginning of the CPU state machine
@@ -200,7 +205,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 	STATE_M1T1H: begin										    		// T1 - Prepare to read opcode
 		ADDRESS_BUS 			<=`REG_PC;								// PC -> Address bus (and incrementer)
 		M1			    		<= ACTIVE;							   	// M1 active
-		{ INC_DIR, INC_BITS}	<= { TRUE, TRUE };						// Set incrementer to add 16 bits
+	  { INC_DIR, INC_BITS}		<= { TRUE, TRUE };						// Set incrementer to add 16 bits
 		FSM_NEXT_STATE.T		<= STATE_T1L;
 	end
 
@@ -474,16 +479,12 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		if (~NMI) begin
 
-			INT_REQ				<= 2'b11;
+			INT_ACK				<= 2'b11;
 
 		end else if (~INT & IFF1) begin
 
-			INT_REQ				<= 2'b10;
+			INT_ACK				<= 2'b10;
             IFF1           		<= FALSE;
-
-		end else begin
-
-			INT_REQ				<= 2'b00;
 
 		end
 
@@ -509,7 +510,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 	casez({ IY|IX, EXTD, BITS, OPCODE_REG })							// 11 bit PLA code match
 
 	////////////////////////////////////////////////////////////////////////////
-	// Instruction prefixes
+	// Instruction prefixes - do not set LAST_M as are not separate instructions but part of the current instruction
 
 	PLA_PF_IXIY: begin													// M1(4) IX/IY [DD/FD]
 		if (FSM_STATE == STATE_M1T4L) begin
@@ -528,7 +529,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 	PLA_PF_BITS: begin													// M1(4) BITS only [CB]
 		if (FSM_STATE == STATE_M1T4L) begin
 			BITS				<= TRUE;								// Set the flag and get next opcode
-			FSM_NEXT_STATE.T	<= STATE_M1T1H;							// Move on to next M1 WITHOUT checking for interrupts
+			FSM_NEXT_STATE.T	<= STATE_T1H;							// Move on to next M1 WITHOUT checking for interrupts
 		end
 	end
 
@@ -562,18 +563,22 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 	PLA_HALT: begin														// M1(4) HALT
 
-		if (FSM_STATE == STATE_M1T4L) begin
-			if (INT & NMI) begin                                		// No interrupt has happened
-				HALT			<= ACTIVE;								// HALT output goes active
-				FSM_NEXT_STATE	<= STATE_NIT1H;							// Now start a pseudo M1 cycle which comes back here
-			end else begin
-				HALT			<= INACTIVE;							// HALT goes inactive
-				FSM_LAST_M		<= TRUE;								// Indicate HALT instruction complete
-			end
+		case(FSM_STATE)
+
+		STATE_M1T3L: begin
+			HALT				<= INT & NMI ? INACTIVE 				// HALT output state
+											 : ACTIVE;
+			FSM_LAST_M			<= TRUE;								// Indicate next M cycle is the last
 		end
 
-	end
+		STATE_M1T4L: begin
+			FSM_NEXT_STATE		<= HALT ? STATE_M1T4L					// Now start a pseudo M1 cycle which comes back here
+										: STATE_NIT1H;
+		end
 
+		endcase
+
+	end
 
 	////////////////////////////////////////////////////////////////////////////
 	// 8-Bit load group
@@ -642,12 +647,12 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 			CPU_REG_NUM			<= OPCODE_REG[5:3];						// Decode the destination reg
 		end
 
-		STATE_MR2T3H: begin
-			REG.R8[REG8_INDEX]	<= DATA_BUS;							// The actual load
+		STATE_MR2T2L: begin												// Next machine cycle is the last
+			FSM_LAST_M			<= TRUE;
 		end
 
-		STATE_MR2T3L: begin												// Instruction complete
-			FSM_LAST_M			<= TRUE;
+		STATE_MR2T3H: begin
+			REG.R8[REG8_INDEX]	<= DATA_BUS;							// The actual load
 		end
 
 		endcase
@@ -718,7 +723,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 			DATA_OUT			<= REG.R8[REG8_INDEX];
 		end
 
-		STATE_MW1T3L: begin												// Instruction complete
+		STATE_MW1T2L: begin												// Next machine cycle (T3) is the last
 			FSM_LAST_M			<= TRUE;
 		end
 
@@ -731,6 +736,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_M1T3L: begin												// Decode source register
 			CPU_REG_NUM			<= OPCODE_REG[2:0];
+			FSM_LAST_M			<= TRUE;								// Now starting last machine cycle
 		end
 
 		STATE_M1T4H: begin												// Read source register to data bus
@@ -740,7 +746,6 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_M1T4L: begin
 			REG.R8[REG8_INDEX]	<=`REG_Z;								// Set value of destination register
-			FSM_LAST_M			<= TRUE;								// Complete
 		end
 
 		endcase
@@ -807,7 +812,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 			ADDRESS_BUS			<=`REG_WZ;								// Address to bus
 		end
 
-		STATE_MW1T3L: begin												// Instruction complete
+		STATE_MW1T2L: begin												// Next machine cycle (T3) is the last
 			FSM_LAST_M			<= TRUE;
 		end
 
@@ -825,14 +830,17 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_MR1T1H: begin												// MR(3)
 			ADDRESS_BUS				<=`REG_PC;							// PC to address bus
-			{ INC_DIR, INC_BITS}	<= { TRUE, TRUE };					// Set incrementer to add 16 bits
+		  { INC_DIR, INC_BITS}		<= { TRUE, TRUE };					// Set incrementer to add 16 bits
 			CPU_REG_NUM				<= OPCODE_REG[5:3];					// Decode destination register
+		end
+
+		STATE_MR1T2L: begin												// Next machine cycle (T3) is the last
+			FSM_LAST_M			<= TRUE;
 		end
 
 		STATE_MR1T3L: begin
 		   `REG_PC				<= INC_OUT;								// Move past immediate byte
 			REG.R8[REG8_INDEX]	<= DATA_BUS;							// Make the assignment
-			FSM_LAST_M			<= TRUE;								// Instruction complete
 		end
 
 		endcase
@@ -890,7 +898,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 		   DATA_OUT				<=`CUR_A;
 		end
 
-		STATE_MW1T3L: begin												// Instruction complete
+		STATE_MW1T2L: begin												// Next machine cycle (T3) is the last
 			FSM_LAST_M			<= TRUE;
 		end
 
@@ -926,7 +934,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 		   DATA_OUT				<=`CUR_A;
 		end
 
-		STATE_MW1T3L: begin												// Instruction complete
+		STATE_MW1T2L: begin												// Next machine cycle (T3) is the last
 			FSM_LAST_M			<= TRUE;
 		end
 
@@ -948,11 +956,8 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
         end
 
         STATE_M1T4L: begin												// Timing
+            FSM_LAST_M			<= TRUE;								// Next machine cycle (T5) is the last
             FSM_NEXT_STATE.T	<= STATE_T5H;
-        end
-
-        STATE_M1T5L: begin
-            FSM_LAST_M			<= TRUE;
         end
 
 		endcase
@@ -967,6 +972,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 		end
 
 		STATE_M1T4L: begin												// Extra cycle to set P
+			FSM_LAST_M			<= TRUE;								// Next machine cycle (T5) is the last
 			FSM_NEXT_STATE.T	<= STATE_T5H;
 		end
 
@@ -978,7 +984,6 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_M1T5L: begin
 		   `CUR_F		 		<= { `CUR_F[7:6], 3'b0, IFF2, 1'b0, `CUR_F[FLAG_C] };
-			FSM_LAST_M			<= TRUE;								//	Complete
 		end
 
 		endcase
@@ -1017,13 +1022,13 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 			CPU_REG_NUM			<= OPCODE_REG[6:4];						// 16 bit reg set 0 - BC-SP (NB bit 6 always 0)
 		end
 
+		STATE_MR2T2L: begin												// Next machine cycle (T3) is the last
+			FSM_LAST_M			<= TRUE;
+		end
+
 		STATE_MR2T3H: begin												// Update PC and write to reg
 		   `REG_PC				 <= INC_OUT;
 		   	REG.R16[REG16_INDEX] <= { DATA_BUS, `REG_Z };				// Byte read is high, temp is low
-		end
-
-		STATE_MR2T3L: begin												// Instruction complete
-			FSM_LAST_M			<= TRUE;
 		end
 
 		endcase
@@ -1112,7 +1117,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 			DATA_OUT			<=`REG_W;
 		end
 
-		STATE_MW2T3L: begin												// Instruction complete
+		STATE_MW2T2L: begin												// Next machine cycle (T3) is the last
 			FSM_LAST_M			<= TRUE;
 		end
 
@@ -1126,12 +1131,13 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 		STATE_M1T4L:
 			FSM_NEXT_STATE.T	<= STATE_T5H;							// Insert 2 extra cycles
 
-		STATE_M1T5L:
+		STATE_M1T5L: begin
+			FSM_LAST_M			<= TRUE;								// Next machine cycle (T6) is the last
 			FSM_NEXT_STATE.T	<= STATE_T6H;
+		end
 
 		STATE_M1T6L: begin
 		   `REG_SP				<= `CUR_HL;
-			FSM_LAST_M			<= TRUE;
 		end
 
 		endcase
@@ -1201,12 +1207,12 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 			   ADDRESS_BUS		<= INC_OUT;								// SP - 1
 			end
 
-			STATE_MW2T3H: begin
-			   `REG_SP			<= ADDRESS_BUS;							// Set stack pointer
+			STATE_MW2T2L: begin											// Next machine cycle (T3) is the last
+				FSM_LAST_M		<= TRUE;
 			end
 
-			STATE_MW2T3L: begin
-				FSM_LAST_M		<= TRUE;
+			STATE_MW2T3H: begin
+			   `REG_SP			<= ADDRESS_BUS;							// Set stack pointer
 			end
 
 		endcase
@@ -1217,24 +1223,24 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 		// Exchange, block transfer and search group
 
 	PLA_EXX: begin														// M1(4) EXX
-		if (FSM_STATE == STATE_M1T4L) begin								// Invert EXX
+		if (FSM_STATE == STATE_M1T3L) begin								// Invert EXX
 			EXX					<= ~EXX;
-			FSM_LAST_M			<= TRUE;
+			FSM_LAST_M			<= TRUE;								// Next machine cycle (T4) is the last
 		end
 	end
 
 	PLA_EX_AFAF: begin													// M1(4) EX AF,AF'
-		if (FSM_STATE == STATE_M1T4L) begin								// Invert EXA
+		if (FSM_STATE == STATE_M1T3L) begin								// Invert EXA
 			EXA					<= ~EXA;
-			FSM_LAST_M			<= TRUE;
+			FSM_LAST_M			<= TRUE;								// Next machine cycle (T4) is the last
 		end
 	end
 
 	PLA_EX_DEHL: begin													// M1(4) EX DE,HL
-		if (FSM_STATE == STATE_M1T4L) begin
+		if (FSM_STATE == STATE_M1T3L) begin
 		   `CUR_HL				<= `CUR_DE;								// This one swaps the actual values
 		   `CUR_DE				<= `CUR_HL;
-			FSM_LAST_M			<= TRUE;
+			FSM_LAST_M			<= TRUE;								// Next machine cycle (T4) is the last
 		end
 	end
 
@@ -1242,7 +1248,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		case(FSM_STATE)
 		
-		STATE_M1T4L: begin												// Begin unstack low byte
+		STATE_M1T3L: begin												// Begin unstack low byte
 			FSM_NEXT_STATE		<= STATE_MR1T1H;
 		end
 
@@ -1295,11 +1301,9 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 		STATE_MW2T3L:
 			FSM_NEXT_STATE.T	<= STATE_T4H;							// 2 extra cycles - timing
 
-		STATE_MW2T4L: 
+		STATE_MW2T4L: begin
+			FSM_LAST_M			<= TRUE;								// Next machine cycle (T5) is the last
 			FSM_NEXT_STATE.T	<= STATE_T5H;
-
-		STATE_MW2T5L: begin												// Instruction complete
-			FSM_LAST_M			<= TRUE;
 		end
 
 		endcase
@@ -1337,7 +1341,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 			end
 
 			STATE_MW1T4L:begin
-			   `CUR_F[FLAG_P]	<= `CUR_BC != 1;						// Set parity/overflow if BC will become 0
+				LAST_M			<= `CUR_BC == 1 ? TRUE : FALSE;			// Next machine cycle is the last if BC will become 0
 				INC_DIR			<= FALSE;								// Set incrementer to sub for BC count
 			   	ADDRESS_BUS		<= `CUR_BC;								// Update BC
 				FSM_NEXT_STATE.T<= STATE_T5H;	
@@ -1346,10 +1350,10 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 			STATE_MW1T5L: begin
 			   `CUR_BC			<= INC_OUT;								// Update BC count
 
-				if (OPCODE_REG[4] & `CUR_F[FLAG_P])						// If we are doing a REPEAT, move on to next cycle
+				if (OPCODE_REG[4] & !LAST_M)							// If we are doing a REPEAT, move on to next cycle
 					FSM_NEXT_STATE<= STATE_GN1T1H;
 				else
-					FSM_LAST_M	<= TRUE;								// Otherwise, indicate instruction complete
+				   `REG_F[FLAG_P]	<= !LAST_M;
 			end
 
 
@@ -1368,11 +1372,10 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 				FSM_NEXT_STATE.T<= STATE_T4H;
 			end 
 
-			STATE_GN1T4L:
+			STATE_GN1T4L: begin
+				FSM_LAST_M		<= TRUE;								// Next machine cycle (T5) is the last
 				FSM_NEXT_STATE.T<= STATE_T5H;
-
-			STATE_GN1T5L:
-				FSM_LAST_M		<= TRUE;								// Instruction complete
+			end
 
 		endcase
 	end
@@ -1586,7 +1589,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 		STATE_M1T4L: begin												// Store result and flags back in AF
 		   `CUR_A				<= ALU_RESULT;
 		   `CUR_F				<= ALU_OUTFLAGS;
-			FSM_LAST_M			<= TRUE;								// Instruction complete
+			FSM_LAST_M			<= TRUE;								// Instruction complete next cycle
 		end
 
 		endcase
@@ -2915,7 +2918,5 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 	endcase
 
 	end
-
-end
 
 endmodule

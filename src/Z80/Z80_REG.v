@@ -16,8 +16,8 @@ module REG_DECODE (
     input               EXA,
     input  reg		[ 2: 0]	REG_NUM,
 
-    output reg		[ 4: 0]	REG8_INDEX,                  // Output index for 8 bit reg
-    output reg		[ 3: 0]	REG16_INDEX                  // Output index for 16 bit reg
+    output 			[ 4: 0]	REG8_INDEX,                  // Output index for 8 bit reg
+    output 			[ 3: 0]	REG16_INDEX                  // Output index for 16 bit reg
 );
 
 `include "..\\Global.vh"
