@@ -1314,19 +1314,18 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 		case(FSM_STATE)
 
 			STATE_M1T4L: begin											// Begin a read cycle for (HL)
-				INC_DIR			<= ~OPCODE_REG[3];						// Set incrementer to add/sub for LDI/LDD
-				INC_BITS		<= TRUE;
+			  { INC_DIR, INC_BITS }	<= { ~OPCODE_REG[3], TRUE };		// Set incrementer to add/sub for CPI/CPD
 				FSM_NEXT_STATE	<= STATE_MR1T1H;
 			end
 
 
 			STATE_MR1T1H: begin											// MR(3)
-				ADDRESS_BUS		<= `CUR_HL;								// HL to address bus
+				ADDRESS_BUS		<= `CUR_HL;								// HL to address bus for memory read
 			end
 
 			STATE_MR1T3L: begin											// Now begin the write cycle for (DE)
 				DATA_OUT		<= DATA_BUS;							// Data to write
-			   `CUR_HL			<= INC_OUT;								// Update HL
+			   `CUR_HL			<= INC_OUT;								// HL +/- 1
 				FSM_NEXT_STATE	<= STATE_MW1T1H;
 			end
 
@@ -1336,29 +1335,32 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 			end
 
 			STATE_MW1T3L:begin
-			   `CUR_DE			<= INC_OUT;
+			   `CUR_DE			<= INC_OUT;								// DE +/- 1
+
+			   	ADDRESS_BUS		<=`CUR_BC;								// Update BC
+				INC_DIR			<= FALSE;								// Set incrementer to sub for BC count
+
 				FSM_NEXT_STATE.T<= STATE_T4H;							// Use a couple of extra cycles
 			end
 
+			STATE_MW1T4H: begin
+			   `REG_F[FLAG_P]	<= ADDRESS_BUS == 1;					// Set parity flag if BC=1 ie. will become 0
+			   `CUR_BC			<= INC_OUT;								// Set zero flag if BC will become 0
+			end
+
 			STATE_MW1T4L:begin
-				LAST_M			<= `CUR_BC == 1 ? TRUE : FALSE;			// Next machine cycle is the last if BC will become 0
-				INC_DIR			<= FALSE;								// Set incrementer to sub for BC count
-			   	ADDRESS_BUS		<= `CUR_BC;								// Update BC
+				FSM_LAST_M		<= !(OPCODE_REG[4] & `REG_F[FLAG_P]);	// Next machine cycle (T5) is last if no repeat
 				FSM_NEXT_STATE.T<= STATE_T5H;	
 			end
 
 			STATE_MW1T5L: begin
-			   `CUR_BC			<= INC_OUT;								// Update BC count
-
-				if (OPCODE_REG[4] & !LAST_M)							// If we are doing a REPEAT, move on to next cycle
-					FSM_NEXT_STATE<= STATE_GN1T1H;
-				else
-				   `REG_F[FLAG_P]	<= !LAST_M;
+				FSM_NEXT_STATE	<= FSM_LAST_M ? STATE_MW1T5L			// If LAST_M (ie no repeat) use same state as current
+											  : STATE_GN1T1H;			// Else move on the repeat the instruction
 			end
 
 
-			STATE_GN1T1L: begin
-				ADDRESS_BUS		<= `REG_PC;								// Step back and do the instruction again
+			STATE_GN1T1L: begin											// MG(5) for repeat
+				ADDRESS_BUS		<= `REG_PC;								// Step back 2 locations and do the instruction again
 				FSM_NEXT_STATE.T<= STATE_T2H;
 			end
 
@@ -1390,6 +1392,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 			end
 
 
+
 			STATE_MR1T1H: begin											// MR(3)
 				ADDRESS_BUS		<= `CUR_HL;								// HL to address bus (and INCREMENTER)
 			end
@@ -1399,6 +1402,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 			   `CUR_HL			<= INC_OUT;								// Update HL
 				FSM_NEXT_STATE	<= STATE_GN1T1H;
 			end
+
 
 
 			STATE_GN1T1H:begin											// MG(5)
@@ -1413,51 +1417,51 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 			end
 
 			STATE_GN1T2L: begin
-			   `CUR_F[FLAG_P]	<= `CUR_BC != 1;						// Set parity/overflow if BC will become 0
-				INC_DIR			<= FALSE;								// Set incrementer to sub for BC count
 				FSM_NEXT_STATE.T<= STATE_T3H;
 			end
 
-			STATE_GN1T3L:
+			STATE_GN1T3L: begin
+			   	ADDRESS_BUS		<= `CUR_BC;								// BC to address bus for INCREMENTER
+				INC_DIR			<= FALSE;								// Set incrementer to sub for BC count
 				FSM_NEXT_STATE.T <= STATE_T4H;
+			end
+
+			STATE_GN1T4H: begin
+			   `CUR_F[FLAG_P]	<= ADDRESS_BUS != 1;					// Set parity/overflow if BC will become 0
+			   `CUR_BC			<= INC_OUT;								// Update BC - 1
+			end
 
 			STATE_GN1T4L: begin
-			   	ADDRESS_BUS		<= `CUR_BC;								// BC to address bus for INCREMENTER
+				FSM_LAST_M		<= !(OPCODE_REG[4] & `REG_F[FLAG_P]);	// Next machine cycle (T5) is last if no repeat
 				FSM_NEXT_STATE.T<= STATE_T5H;
 			end
 
 			STATE_GN1T5L:begin											// If we are doing a REPEAT, move on to next cycle
-			   `CUR_BC			<= INC_OUT;								// Update BC - 1
-
-				if (OPCODE_REG[4] & `CUR_F[FLAG_P] & ~`CUR_F[FLAG_Z]) 
-					FSM_NEXT_STATE<= STATE_GN2T1H;
-				else
-					FSM_LAST_M	<= TRUE;								// Indicate instruction complete
+				FSM_NEXT_STATE	<= FSM_LAST_M ? STATE_MW1T5L			// If LAST_M (ie no repeat) use same state as current
+											  : STATE_GN2T1H;			// Else move on the repeat the instruction
 			end
 
 
-			STATE_GN2T1H: begin											// MG(5) for repeat
+
+			STATE_GN2T1L: begin											// MG(5) for repeat
 				ADDRESS_BUS		<= `REG_PC;								// Step back and do the instruction again
-			end
-
-			STATE_GN2T1L: begin
-				ADDRESS_BUS		<= INC_OUT;								// PC - 1
 				FSM_NEXT_STATE.T<= STATE_T2H;
 			end
 
 			STATE_GN2T2L: begin
-			   `REG_PC			<= INC_OUT;								// PC - 2
+				ADDRESS_BUS		<= INC_OUT;								// PC - 1
 				FSM_NEXT_STATE.T<= STATE_T3H;
 			end
 
-			STATE_GN2T3L:
-				FSM_NEXT_STATE.T<= STATE_T4H;							// Timing
+			STATE_GN2T3L:begin
+			   `REG_PC			<= INC_OUT;								// PC - 2
+				FSM_NEXT_STATE.T<= STATE_T4H;
+			end
 
-			STATE_GN2T4L:
+			STATE_GN2T4L: begin
+				FSM_LAST_M		<= TRUE;								// Next machine (T5) cycle is last
 				FSM_NEXT_STATE.T<= STATE_T5H;
-
-			STATE_GN2T5L:
-				FSM_LAST_M		<= TRUE;								// Instruction complete
+			end
 
 		endcase
 	end
@@ -2703,6 +2707,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 			end
 
 
+
 			STATE_IRT4H: begin											// IR(4)
 				ALU_OPCODE		<= ALU_FLG;								// Set flags only
 				ALU_OP1			<= DATA_BUS;
@@ -2729,6 +2734,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 	end
 
 	PLA_INIDR: begin													// M1(5) INI/INIR/IND/INDR
+
 		case(FSM_STATE)
 		
 		STATE_M1T4L: begin
@@ -2757,7 +2763,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_MW1T1H: begin												// MW(3)
 			ADDRESS_BUS			<= `CUR_HL;								// Write at address held in HL
-			{ INC_DIR, INC_BITS }	<= { ~OPCODE_REG[3], TRUE};			// Set incrementer add/sub 16 bits
+		  { INC_DIR, INC_BITS }	<= { ~OPCODE_REG[3], TRUE};				// Set incrementer add/sub 16 bits
 			ALU_OPCODE			<= ALU_SUB;
 			ALU_OP1				<=`CUR_B;								// Value of B reg
 			ALU_OP2				<= 1;									// Subtract 1
@@ -2769,16 +2775,20 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 		   `CUR_HL				<= INC_OUT;								// Update HL
 		end
 
-		STATE_MW1T3L: begin
-			if (OPCODE_REG[4] & ~`CUR_F[FLAG_Z])						// If repeat ...
-				FSM_NEXT_STATE	<= STATE_GN1T1H;
-			else
-				FSM_LAST_M		<= TRUE;
+		STATE_MW1T2L: begin
+			FSM_LAST_M			<= !(OPCODE_REG[4] & ~`CUR_F[FLAG_Z]);	// Next machine cycle (T3) is last if not repeating
 		end
+
+		STATE_MW1T3L: begin
+			FSM_NEXT_STATE		<= FSM_LAST_M	? STATE_MW1T3L			// Stay on this STATE if last machine cycle
+												: STATE_GN1T1H;			// Otherwise continue to do repeat
+		end
+
 
 
 		STATE_GN1T1L: begin
 			ADDRESS_BUS			<= `REG_PC;								// Step back and do the instruction again
+			INC_DIR				<= FALSE;
 			FSM_NEXT_STATE.T	<= STATE_T2H;
 		end
 
@@ -2792,11 +2802,10 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 			FSM_NEXT_STATE.T	<= STATE_T4H;
 		end 
 
-		STATE_GN1T4L:
+		STATE_GN1T4L: begin
+			FSM_LAST_M			<= TRUE;								// Next machine cycle (T5) is last
 			FSM_NEXT_STATE.T	<= STATE_T5H;
-
-		STATE_GN1T5L:
-			FSM_LAST_M			<= TRUE;								// Instruction complete
+		end
 
 		endcase
 	end
@@ -2816,7 +2825,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_MR1T1H: begin												// MR(3)
 			ADDRESS_BUS			<= `CUR_HL;								// HL to address bus
-			{ INC_DIR, INC_BITS }	<= { ~OPCODE_REG[3], TRUE};			// Set incrementer add/sub 16 bits
+		  { INC_DIR, INC_BITS }	<= { ~OPCODE_REG[3], TRUE};				// Set incrementer add/sub 16 bits
 		end
 
 		STATE_MR1T3H: begin
@@ -2838,11 +2847,14 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 			ADDRESS_BUS			<=`CUR_BC;								// IO Port address
 		end
 
+		STATE_IWT3L: begin
+			FSM_LAST_M		<= !(OPCODE_REG[4] & ~`CUR_F[FLAG_Z]);
+			FSM_NEXT_STATE	<= STATE_GN1T1H;
+		end
+
 		STATE_IWT4L: begin
-			if (OPCODE_REG[4] & ~`CUR_F[FLAG_Z])						// If repeat ...
-				FSM_NEXT_STATE	<= STATE_GN1T1H;
-			else
-				FSM_LAST_M		<= TRUE;
+			FSM_NEXT_STATE	<= FSM_LAST_M ? STATE_GN1T1H
+										  : STATE_IWT4L;
 		end
 
 		
@@ -2862,11 +2874,10 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 			FSM_NEXT_STATE.T	<= STATE_T4H;
 		end
 
-		STATE_GN1T4L:
+		STATE_GN1T4L: begin
+			FSM_LAST_M			<= TRUE;								// Next machine cycle (T5) is last
 			FSM_NEXT_STATE.T	<= STATE_T5H;
-
-		STATE_GN1T5L:
-			FSM_LAST_M			<= TRUE;								// Instruction complete
+		end
 
 		endcase
 	end
