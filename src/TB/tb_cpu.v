@@ -12,10 +12,6 @@ reg			[23: 0] cnt;
 initial begin
 	
 	$readmemh("rom.hex", mem);
-
-	mem[0] = 8'h47;
-
-	z80.REG.R16[3] = 8'h1700;				// AF
 	
 	cnt = 0;
 

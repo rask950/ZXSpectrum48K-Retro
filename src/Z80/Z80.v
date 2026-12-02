@@ -89,7 +89,8 @@ initial begin
 	IORQ						= INACTIVE;
 	RFSH						= INACTIVE;
 
-	`REG_PC						= 16'd0;					 			// Start execution here
+   `REG_AF						= 16'hFFFF;
+   `REG_PC						= 16'd0;					 			// Start execution here
 end
 
 	////////////////////////////////////////////////////////////////////////////
@@ -178,7 +179,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 	if (RESET) begin
 
-		`REG_PC					<= 0;									// Execution restarts here
+	   `REG_PC					<= 0;									// Execution restarts here
 
 		INT_MODE				<= 0;									// Interrupt mode 0-2
 		INT_ACK					<= 2'b00;								// No interrupts in progress
@@ -1581,6 +1582,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_M1T3L: begin
 			CPU_REG_NUM			<= OPCODE_REG[2:0];
+			FSM_LAST_M			<= TRUE;								// Instruction complete next cycle
 		end
 
         STATE_M1T4H: begin
@@ -1593,7 +1595,6 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 		STATE_M1T4L: begin												// Store result and flags back in AF
 		   `CUR_A				<= ALU_RESULT;
 		   `CUR_F				<= ALU_OUTFLAGS;
-			FSM_LAST_M			<= TRUE;								// Instruction complete next cycle
 		end
 
 		endcase
@@ -1707,35 +1708,35 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 		// General purpose group
 
 	PLA_DI: begin														// M1(4) DI
-		if (FSM_STATE == STATE_M1T4L) begin
-			{ IFF1, IFF2 }		<= { FALSE, FALSE };					// Reset interrupt enable FFs
-			FSM_LAST_M			<= TRUE;
+		if (FSM_STATE == STATE_M1T3L) begin
+		  { IFF1, IFF2 }		<= { FALSE, FALSE };					// Reset interrupt enable FFs
+			FSM_LAST_M			<= TRUE;								// Next machine cycle (T4) is the last
 		end
 	end
 
 	PLA_EI: begin														// M1(4) EI
-		if (FSM_STATE == STATE_M1T4L) begin
-			{ IFF1, IFF2 }		<= { TRUE, TRUE };						// Set interrupt enable FFs
+		if (FSM_STATE == STATE_M1T3L) begin
+		  { IFF1, IFF2 }		<= { TRUE, TRUE };						// Set interrupt enable FFs
 			FSM_NEXT_STATE		<= STATE_M1T1H;							// Do not execute LAST_M, just start the next instruction
 		end
 	end
 
 	PLA_CCF: begin														// M1(4) CCF
-		if (FSM_STATE == STATE_M1T4L) begin
+		if (FSM_STATE == STATE_M1T3L) begin
 		   `CUR_F[FLAG_C]		<= ~`CUR_F[FLAG_C];						// Invert the carry
-			FSM_LAST_M			<= TRUE;
+			FSM_LAST_M			<= TRUE;								// Next machine cycle (T4) is the last
 		end
 	end
 
 	PLA_SCF: begin														// M1(4) SCF
-		if (FSM_STATE == STATE_M1T4L) begin
+		if (FSM_STATE == STATE_M1T3L) begin
 		   `CUR_F[FLAG_C]		<= TRUE;								// Set the carry
 			FSM_LAST_M			<= TRUE;
 		end
 	end
 
 	PLA_CPL: begin														// M1(4) CPL
-		if (FSM_STATE == STATE_M1T4L) begin
+		if (FSM_STATE == STATE_M1T3L) begin
 		   `CUR_A				<= ~`CUR_A;								// Invert A
 		   `CUR_F[FLAG_H]		<= TRUE;								// Set H and N
 		   `CUR_F[FLAG_N]		<= TRUE;
@@ -1948,7 +1949,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 	PLA_JP_HXY: begin													// M1(4) JP (HL/IX/IY)
 
-		if (FSM_STATE == STATE_M1T4L) begin
+		if (FSM_STATE == STATE_M1T3L) begin
 		   `REG_PC	  			<= `CUR_HL;
 			FSM_LAST_M			<= TRUE;
 		end
@@ -1968,8 +1969,8 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 
 		STATE_MR1T1H: begin												// MR(3) Read immediate low byte
-			ADDRESS_BUS				<= `REG_PC;
-			{ INC_DIR, INC_BITS }	<= { TRUE, TRUE};					// Set incrementer add
+			ADDRESS_BUS			<= `REG_PC;
+		  { INC_DIR, INC_BITS }	<= { TRUE, TRUE};						// Set incrementer add
 		end
 
 		STATE_MR1T3H: begin
@@ -1983,6 +1984,10 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 
 
+		STATE_MR2T2L: begin
+			FSM_LAST_M			<= TRUE;								// Next machine cycle (T3) is the last
+		end
+
 		STATE_MR2T3H: begin												// MR(3) Temp reg now holds address
 			`REG_W				<= DATA_BUS;
 			`REG_PC				<= INC_OUT;								// Update PC
@@ -1990,7 +1995,6 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_MR2T3L: begin												// Take the jump : continue
 			if (OPCODE_REG[0] | CC_RESULT) `REG_PC <= `REG_WZ;
-			FSM_LAST_M			<= TRUE;
 		end
 
 		endcase
