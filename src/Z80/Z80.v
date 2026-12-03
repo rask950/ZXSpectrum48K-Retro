@@ -64,8 +64,8 @@ initial begin
 
 	INT_MODE					= 0;									// Interrupt mode 0-2
 	INT_ACK						= 2'b0;									// Interrupt acknowledge (01=INT 10=NMI)
-	IFF1						= TRUE;									// Interrupt enabled FF 1
-	IFF2						= TRUE;									// and 2
+	IFF1						= FALSE;									// Interrupt enabled FF 1
+	IFF2						= FALSE;									// and 2
 	EXA							= FALSE;								// AF/AF'
 	EXX							= FALSE;								// BC,DE,HL/BC',DE',HL'
 
@@ -2156,7 +2156,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 			   `REG_PC				<= INC_OUT;							// This is PC + 2 moving past immediate address
 			end else begin												// Jump TAKEN
 			   `REG_PC				<= `REG_WZ;							// This is the immediate address
-			    FSM_STATE			<= STATE_MR2T4H;					// Add 1 cycle for some reason
+			    FSM_NEXT_STATE		<= STATE_MR2T4H;					// Add 1 cycle for some reason
 			end
 		end
 
