@@ -25,7 +25,6 @@ module top(
 	inout						USB0_DN,
 	inout						USB1_DP,								// USB Data port 1
 	inout						USB1_DN
-
 );
 
 `include "..\Global.vh"
@@ -67,10 +66,16 @@ wire							CLK_28;
 wire							CLK_14;
 wire							CLK_7;
 
+reg					[23: 0] COUNT;
+
+always @(posedge CLK_7) begin
+	COUNT <= COUNT + 1;
+end
+
 ////////////////////////////////////////////////////////////////////////
 // Hgh order 7 bits for keyboard decoding
 
-assign EXT_ADDRESS_BUS = CPU_ADDRESS_BUS[15:8];
+// assign EXT_ADDRESS_BUS = CPU_ADDRESS_BUS[15:8];
 
 ////////////////////////////////////////////////////////////////////////
 // Dual port memory module
@@ -102,7 +107,7 @@ ZX_Spectrum_MEM mem(
 ZX_Spectrum_Z80 z80(
 
 	.CLK(						CLK_7),
-	.RESET(						ULA_RESET),
+	.RESET(						TRUE),									// Suspend CPU
 	
 	.DATA_BUS(					CPU_DATA_BUS),
 
@@ -117,7 +122,9 @@ ZX_Spectrum_Z80 z80(
 	.WR(						CPU_WR),
 	.RFSH(						CPU_RFSH),
 	.WAIT(						CPU_WAIT),
-	.HALT(						CPU_HALT)
+	.HALT(						CPU_HALT),
+
+    .LED(                       EXT_ADDRESS_BUS)
 );
 
 ////////////////////////////////////////////////////////////////////////

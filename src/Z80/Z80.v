@@ -17,7 +17,9 @@ module ZX_Spectrum_Z80 (
 	output reg					RD,										// Read reqeust (active low)
 	output reg					WR,										// Write request (active low)
 	output reg					RFSH,									// Refresh signal (active low)
-	output reg					HALT									// Halt signal (active low)
+	output reg					HALT,									// Halt signal (active low)
+
+	output				[ 7: 0] LED										// Lights
 );
 
 `include "..\\Global.vh"
@@ -64,10 +66,26 @@ initial begin
 
 	INT_MODE					= 0;									// Interrupt mode 0-2
 	INT_ACK						= 2'b0;									// Interrupt acknowledge (01=INT 10=NMI)
-	IFF1						= FALSE;									// Interrupt enabled FF 1
-	IFF2						= FALSE;									// and 2
+	IFF1						= FALSE;								// Interrupt enabled FF 1
+	IFF2						= FALSE;								// and 2
 	EXA							= FALSE;								// AF/AF'
 	EXX							= FALSE;								// BC,DE,HL/BC',DE',HL'
+
+
+    REG.R16[ 0]	= 16'h0000;												// BC
+    REG.R16[ 1]	= 16'h0000;												// DE
+    REG.R16[ 2]	= 16'h0000;												// HL
+    REG.R16[ 3]	= 16'h0000;												// AF
+    REG.R16[ 4]	= 16'h0000;												// BC'
+    REG.R16[ 5]	= 16'h0000;												// DE'
+    REG.R16[ 6]	= 16'h0000;												// HL'
+    REG.R16[ 7]	= 16'h0000;												// AF'
+    REG.R16[ 8]	= 16'h0000;												// IX
+    REG.R16[ 9]	= 16'h0000;												// IY
+    REG.R16[10]	= 16'h0000;												// IR
+    REG.R16[11]	= 16'h0000;												// SP
+    REG.R16[12]	= 16'h0000;												// PC
+    REG.R16[13]	= 16'h0000;												// WZ
 
 	////////////////////////////////////////////////////////////////////////////
 	// CPU Instruction prefixes
@@ -87,8 +105,8 @@ initial begin
 	IORQ						= INACTIVE;
 	RFSH						= INACTIVE;
 
-   `REG_AF						= 16'hFFFF;
-   `REG_PC						= 16'd0;					 			// Start execution here
+	OPCODE_REG					= 8'hAA;
+
 end
 
 	////////////////////////////////////////////////////////////////////////////
@@ -172,6 +190,7 @@ always @(*) begin														// Combinational logic for FSM next state
     end
 end
 
+assign  LED = OPCODE_REG;
 
 always @(posedge CLK) begin												// Sequential logic for main processor operation
 
@@ -193,6 +212,9 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		FSM_NEXT_STATE			<= STATE_M1T1H;							// Initialist state to begin M1
 		FSM_LAST_M				<= FALSE;
+
+		OPCODE_REG				<= 8'h55;
+
     end
 
 	casez(FSM_STATE)													// Beginning of the CPU state machine
