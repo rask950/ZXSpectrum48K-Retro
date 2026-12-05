@@ -55,7 +55,7 @@ initial begin
 	// CPU Internal status control
 
 	FSM_STATE					= STATE_IDLE;							// Initialise FSM
-	FSM_STATE				= STATE_M1T1H;
+	FSM_STATE					= STATE_M1T1H;
 	FSM_LAST_M					= FALSE;
 
 	INT_MODE					= 0;									// Interrupt mode 0-2
@@ -1116,25 +1116,19 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 	end
 	
-	PLA_POPUSH: begin													// M1(4/5) POP rr(bit2=0)/PUSH rr(bit2=1) [BC/DE/HL/IX/IY/AF]
+	PLA_POP: begin														// M1(4/5) POP [BC/DE/HL/IX/IY/AF]
 
 		case(FSM_STATE)
 
 			STATE_M1T4L: begin
-				ADDRESS_BUS		<=`REG_SP;								// Stack pointer to address bus & incrementer
 				CPU_REG_NUM		<= { 1'b1, OPCODE_REG[5:4] };			// Reg 16 bit set 1 (BC/DE/HL/IX/IY/AF)
-
-				FSM_STATE	<= OPCODE_REG[2] ? STATE_M1T5H				// PUSH
-											 : STATE_MR1T1H;			// POP
+				FSM_STATE		<= STATE_MR1T1H;
 			end
 
-			STATE_M1T5L: begin
-				INC_SET			<= INC_SUB16;							// Set incrementer to sub
-				FSM_STATE		<= STATE_MW1T1H;						// PUSH Takes an extra cycle for some reason
-			end
 
 
 			STATE_MR1T1H: begin											// MR(3) This is the POP cycle
+				ADDRESS_BUS		<=`REG_SP;								// Stack pointer to address bus & incrementer
 				INC_SET			<= INC_ADD16;							// Set incrementer to add
 			end
 
@@ -1148,6 +1142,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 			end
 
 
+
 			STATE_MR2T3H: begin											// MR(3) Read high byte
 			   `REG_W			<= DATA_BUS;							// Read high byte to temp reg
 			   `REG_SP			<= INC_OUT;								// SP + 2
@@ -1158,9 +1153,30 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 				FSM_LAST_M				<= TRUE;
 			end
 
+		endcase
+
+	end
+
+	PLA_PUSH: begin														// M1(4/5) PUSH [BC/DE/HL/IX/IY/AF]
+
+		case(FSM_STATE)
+
+			STATE_M1T4L: begin
+				CPU_REG_NUM		<= { 1'b1, OPCODE_REG[5:4] };			// Reg 16 bit set 1 (BC/DE/HL/IX/IY/AF)
+				FSM_STATE		<= STATE_M1T5H;							// PUSH needs an extra cycle
+			end
+
+			STATE_M1T5L: begin
+			  `REG_WZ			<= REG.R16[REG16_INDEX];				// Value to write to temp reg
+
+				FSM_STATE		<= STATE_MW1T1H;						// PUSH Takes an extra cycle for some reason
+			end
+
+
 
 			STATE_MW1T1H: begin											// MW(3) This is the PUSH cycle
-			  `REG_WZ			<= REG.R16[REG16_INDEX];				// Value to write to temp reg
+				ADDRESS_BUS		<=`REG_SP;								// Stack pointer to address bus & incrementer
+				INC_SET			<= INC_SUB16;							// Set incrementer to sub	
 			end
 
 			STATE_MW1T1L: begin
@@ -1175,7 +1191,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 			STATE_MW2T1H: begin											// MW(3) Write low byte
 			   DATA_OUT			<=`REG_Z;
-			   ADDRESS_BUS		<= INC_OUT;								// SP - 1
+			   ADDRESS_BUS		<= INC_OUT;								// SP - 2
 			end
 
 			STATE_MW2T3H: begin

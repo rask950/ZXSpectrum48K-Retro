@@ -31,7 +31,8 @@ parameter PLA_LDHL_MM = 11'bz000010z010;			// LD HL,(nn) (bit3=0)/LD (nn),HL (bi
 parameter PLA_LDRR_MM = 11'b01001zzz011;			// LD (nn),rr (bit3=0)/LD rr,(nn) (bit3=1)
 
 parameter PLA_LDSP_HL = 11'bz0011111001;			// LD SP,HL
-parameter PLA_POPUSH  = 11'bz0011zz0z01;			// POP (bit2=0)/PUSH (bit2=1) BC/DE/HL/AF
+parameter PLA_POP	  = 11'bz0011zz0001;			// POP BC/DE/HL/AF
+parameter PLA_PUSH 	  = 11'bz0011zz0101;			// PUSH BC/DE/HL/AF
 
 // Exchange, block & search
 
