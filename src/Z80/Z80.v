@@ -23,12 +23,10 @@ module ZX_Spectrum_Z80 (
 `include "..\\Global.vh"
 
 `include "Z80_FSM.vh"
-
 `include "Z80_REG.vh"
-
 `include "Z80_ALU.vh"
-
 `include "Z80_PLA.vh"
+`include "Z80_INC.vh"
 
 	FSM_REG 					FSM_STATE;								// CPU state
 
@@ -128,13 +126,13 @@ Z80_ALU ZALU (
 	////////////////////////////////////////////////////////////////////////////
 	// Incrementer
 
-	reg 	 					INC_DIR;								// Direction INC/DEC
-	reg							INC_BITS;								// Number of bits (0=7, 1=16)
+	reg 	 			[ 1: 0]	INC_SET;								// Setting INC/DEC and 7/16 bits
+	reg							INC_EQ0;								// Input value (ADDRESS_BUS) equals 0
 	reg					[15: 0]	INC_OUT;								// Output from incrementer
 
 Z80_INCREMENTER ZINC (
-	.INC_DIR(					INC_DIR),
-	.INC_BITS(					INC_BITS),
+	.INC_SET(					INC_SET),
+	.INC_EQ0(					INC_EQ0),
 	.INC_IN(					ADDRESS_BUS),
 	.INC_OUT(					INC_OUT)
 );
@@ -185,7 +183,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 	STATE_M1T1H: begin										    		// T1 - Prepare to read opcode
 		ADDRESS_BUS 			<=`REG_PC;								// PC -> Address bus (and incrementer)
 		M1			    		<= ACTIVE;							   	// M1 active
-	  { INC_DIR, INC_BITS}		<= { FALSE, TRUE };						// Set incrementer to add 16 bits
+		INC_SET					<= INC_ADD16;							// Set incrementer to add 16 bits
 		FSM_STATE.T				<= STATE_T1L;
 	end
 
@@ -212,7 +210,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 		RD			 			<= INACTIVE;
 		MREQ					<= INACTIVE;
 		RFSH					<= ACTIVE;
-		INC_BITS				<= FALSE;								// Set incrementer to add 7 bits
+		INC_SET					<= INC_ADD7;							// Set incrementer to add 7 bits
 		FSM_STATE.T				<= STATE_T3L;
 	end
 
@@ -251,7 +249,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 	STATE_NIT1L: begin											    	// One half-cycle later ...
 		MREQ					<= ACTIVE;
 		RD						<= ACTIVE;								// MREQ and RD go active
-		FSM_STATE.T		<= STATE_T2H;							// PC NOT updated
+		FSM_STATE.T		<= STATE_T2H;									// PC NOT updated
 	end
 
 	STATE_NIT2H: begin										    		// T2 - Process WAIT signal
@@ -269,7 +267,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 		RD			 			<= INACTIVE;
 		MREQ					<= INACTIVE;
 		RFSH					<= ACTIVE;
-	  { INC_DIR,INC_BITS }		<= { FALSE, FALSE };					// Set incrementer to add 7 bits
+		INC_SET					<= INC_ADD7;							// Set incrementer to add 7 bits
 		FSM_STATE				<= STATE_M1T3L;							// Remainder follows the usual M1
 	end
 
@@ -523,7 +521,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_MR1T1H: begin												// MR(3) Prepare to read displacement
 			ADDRESS_BUS			<=`REG_PC;
-		  { INC_DIR, INC_BITS}	<= { FALSE, TRUE };						// Set incrementer to add 16 bits
+		  	INC_SET				<= INC_ADD16;						// Set incrementer to add 16 bits
 		end
 
 		STATE_MR1T3L: begin
@@ -572,7 +570,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_MR1T1H: begin												// MR(3) Read displacement
 			ADDRESS_BUS			<=`REG_PC;
-			{ INC_DIR, INC_BITS}	<= { FALSE, TRUE };					// Set incrementer to add 16 bits
+			INC_SET				<= INC_ADD16;					// Set incrementer to add 16 bits
 		end
 
 		STATE_MR1T3L: begin
@@ -646,13 +644,13 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_MR1T1H: begin												// MR(3)
 			ADDRESS_BUS			<=`REG_PC;			 					// Read displacement
-			{ INC_DIR, INC_BITS}	<= { FALSE, TRUE };					// Set incrementer to add 16 bits
+			INC_SET				<= INC_ADD16;					// Set incrementer to add 16 bits
 		end
 
 		STATE_MR1T3L: begin												// Add displacement
 		   `REG_PC				<= INC_OUT;
 			ALU_OP2				<= DATA_BUS;
-			FSM_STATE		<= STATE_GN1T1H;						// Now start a new cycle for calculation
+			FSM_STATE			<= STATE_GN1T1H;						// Now start a new cycle for calculation
 		end
 
 
@@ -732,14 +730,14 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_M1T4L: begin
 		   `REG_WZ				<= `CUR_HL;								// Base address to WZ
-			FSM_STATE		<= (IX|IY)	? STATE_MR1T1H
+			FSM_STATE			<= (IX|IY)	? STATE_MR1T1H
 											: STATE_MR2T1H;
 		end
 
 
 		STATE_MR1T1H: begin												// MR(5) - Should be next M cycle but isn't
-			ADDRESS_BUS				<=`REG_PC;							// Read displacement
-			{ INC_DIR, INC_BITS}	<= { FALSE, TRUE };					// Set incrementer to add 16 bits
+			ADDRESS_BUS			<=`REG_PC;							// Read displacement
+			INC_SET				<= INC_ADD16;					// Set incrementer to add 16 bits
 		end
 
 		STATE_MR1T3L: begin												// Add displacement
@@ -773,7 +771,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_MR2T1H: begin												// MR(3)
 			ADDRESS_BUS			<=`REG_PC;								// Read address to bus
-			{ INC_DIR, INC_BITS}	<= { FALSE, TRUE };					// Set incrementer to add 16 bits
+			INC_SET				<= INC_ADD16;					// Set incrementer to add 16 bits
 		end
 
 		STATE_MR2T3L: begin												// Data read, proceed to write
@@ -805,7 +803,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_MR1T1H: begin												// MR(3)
 			ADDRESS_BUS				<=`REG_PC;							// PC to address bus
-			{ INC_DIR, INC_BITS}	<= { FALSE, TRUE };					// Set incrementer to add 16 bits
+			INC_SET				<= INC_ADD16;					// Set incrementer to add 16 bits
 			CPU_REG_NUM				<= OPCODE_REG[5:3];					// Decode destination register
 		end
 
@@ -829,7 +827,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_MR1T1H: begin												// MR(3) Read immediate low
 			ADDRESS_BUS				<=`REG_PC;							// PC to address bus
-			{ INC_DIR, INC_BITS}	<= { FALSE, TRUE };					// Set incrementer to add 16 bits
+			INC_SET				<= INC_ADD16;					// Set incrementer to add 16 bits
 		end	
 
 		STATE_MR1T3H: begin												// Update PC and read low byte to temp register
@@ -979,7 +977,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_MR1T1H: begin												// MR(3)
 			ADDRESS_BUS				<=`REG_PC;							// PC to address bus
-			{ INC_DIR, INC_BITS}	<= { FALSE, TRUE };					// Set incrementer to add 16 bits
+			INC_SET				<= INC_ADD16;					// Set incrementer to add 16 bits
 		end
 
 		STATE_MR1T3H: begin												// MR(3) Read low byte
@@ -1022,7 +1020,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_MR1T1H: begin												// MR(3) Read immediate low byte
 			ADDRESS_BUS			<=`REG_PC;								// PC to address bus
-			{ INC_DIR, INC_BITS }	<= { FALSE, TRUE };					// Set incrementer to add 16 bits
+			INC_SET				<= INC_ADD16;							// Set incrementer to add 16 bits
 		end
 
 		STATE_MR1T3H: begin
@@ -1124,21 +1122,20 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 			STATE_M1T4L: begin
 				ADDRESS_BUS		<=`REG_SP;								// Stack pointer to address bus & incrementer
-				INC_BITS		<= TRUE;								// 16 bit
 				CPU_REG_NUM		<= { 1'b1, OPCODE_REG[5:4] };			// Reg 16 bit set 1 (BC/DE/HL/IX/IY/AF)
 
-				FSM_STATE	<= OPCODE_REG[2] ? STATE_M1T5H
-											 	 : STATE_MR1T1H;
+				FSM_STATE	<= OPCODE_REG[2] ? STATE_M1T5H				// PUSH
+											 : STATE_MR1T1H;			// POP
 			end
 
 			STATE_M1T5L: begin
-				INC_DIR			<= TRUE;								// Set incrementer to sub
-				FSM_STATE	<= STATE_MW1T1H;							// PUSH Takes an extra cycle for some reason
+				INC_SET			<= INC_SUB16;							// Set incrementer to sub
+				FSM_STATE		<= STATE_MW1T1H;						// PUSH Takes an extra cycle for some reason
 			end
 
 
 			STATE_MR1T1H: begin											// MR(3) This is the POP cycle
-				INC_DIR			<= FALSE;								// Set incrementer to add
+				INC_SET			<= INC_ADD16;							// Set incrementer to add
 			end
 
 			STATE_MR1T3H: begin
@@ -1229,7 +1226,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_MR1T1H: begin												// MR(3)
 			ADDRESS_BUS				<=`REG_SP;							// SP to address bus
-			{ INC_DIR, INC_BITS }	<= { FALSE, TRUE };					// Set incrementer to add 16 bits
+			INC_SET					<= INC_ADD16;						// Set incrementer to add 16 bits
 		end
 
 		STATE_MR1T3H: begin												// Update address save low byte to temp register
@@ -1258,8 +1255,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_MW1T1L: begin												// MW(3) Write back value
 			DATA_OUT			<=`REG_W;								// High byte first
-			INC_DIR				<= TRUE;								// Set incrementer to sub 16 bits
-			INC_BITS			<= TRUE;
+			INC_SET				<= INC_SUB16;							// Set incrementer to sub 16 bits
 		end
 
 		STATE_MW1T3L: begin	
@@ -1290,8 +1286,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 		case(FSM_STATE)
 
 			STATE_M1T4L: begin											// Begin a read cycle for (HL)
-				INC_DIR			<= OPCODE_REG[3];						// Set incrementer to add/sub for LDI/LDD
-				INC_BITS		<= TRUE;
+				INC_SET			<= { TRUE, OPCODE_REG[3] };				// Set incrementer to add/sub 16 for LDI/LDD
 				FSM_STATE		<= STATE_MR1T1H;
 			end
 
@@ -1303,7 +1298,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 			STATE_MR1T3L: begin											// Now begin the write cycle for (DE)
 				DATA_OUT		<= DATA_BUS;							// Data to write
 			   `CUR_HL			<= INC_OUT;								// Update HL
-				FSM_STATE	<= STATE_MW1T1H;
+				FSM_STATE		<= STATE_MW1T1H;
 			end
 
 
@@ -1313,43 +1308,46 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 			STATE_MW1T3L:begin
 			   `CUR_DE			<= INC_OUT;
-				FSM_STATE.T<= STATE_T4H;							// Use a couple of extra cycles
+				FSM_STATE.T		<= STATE_T4H;							// Use a couple of extra cycles
 			end
 
 			STATE_MW1T4L:begin
-			   `CUR_F[FLAG_P]	<= `CUR_BC != 1;						// Set parity/overflow if BC will become 0
-				INC_DIR			<= TRUE;								// Set incrementer to sub for BC count
 			   	ADDRESS_BUS		<= `CUR_BC;								// Update BC
+				INC_SET[0]		<= TRUE;								// Set incrementer to sub for BC count
 				FSM_STATE.T<= STATE_T5H;	
 			end
 
 			STATE_MW1T5L: begin
+			   `CUR_F[FLAG_P]	<= INC_EQ0;								// Set parity/overflow if BC will become 0
 			   `CUR_BC			<= INC_OUT;								// Update BC count
 
-				if (OPCODE_REG[4] & `CUR_F[FLAG_P])						// If we are doing a REPEAT, move on to next cycle
+				if (OPCODE_REG[4] & ~INC_EQ0)							// If we are doing a REPEAT, move on to next cycle
 					FSM_STATE<= STATE_GN1T1H;
 				else
 					FSM_LAST_M	<= TRUE;								// Otherwise, indicate instruction complete
 			end
 
 
-			STATE_GN1T1L: begin
+			STATE_GN1T1H: begin
 				ADDRESS_BUS		<= `REG_PC;								// Step back and do the instruction again
-				FSM_STATE.T<= STATE_T2H;
+			end
+
+			STATE_GN1T1L: begin
+				ADDRESS_BUS		<= INC_OUT;								// PC - 1
+				FSM_STATE.T		<= STATE_T2H;
 			end
 
 			STATE_GN1T2L: begin
-				ADDRESS_BUS		<= INC_OUT;								// PC - 1
-				FSM_STATE.T<= STATE_T3H;
+			   `REG_PC			<= INC_OUT;								// PC - 2
+				FSM_STATE.T		<= STATE_T3H;
 			end
 
 			STATE_GN1T3L: begin
-			   `REG_PC			<= INC_OUT;								// PC - 2
-				FSM_STATE.T<= STATE_T4H;
+				FSM_STATE.T		<= STATE_T4H;
 			end 
 
 			STATE_GN1T4L:
-				FSM_STATE.T<= STATE_T5H;
+				FSM_STATE.T		<= STATE_T5H;
 
 			STATE_GN1T5L:
 				FSM_LAST_M		<= TRUE;								// Instruction complete
@@ -1362,8 +1360,8 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 		case(FSM_STATE)
 
 			STATE_M1T4L: begin											// Begin a read cycle for (HL)
-			  { INC_DIR, INC_BITS }	<= { OPCODE_REG[3], TRUE };		// Set incrementer to add/sub for CPI/CPD
-				FSM_STATE			<= STATE_MR1T1H;
+				INC_SET			<= { TRUE, OPCODE_REG[3] };				// Set incrementer to add/sub for CPI/CPD
+				FSM_STATE		<= STATE_MR1T1H;
 			end
 
 
@@ -1374,7 +1372,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 			STATE_MR1T3L: begin											// Now begin the comparison cycle for A
 				ALU_OP2   		<= DATA_BUS;							// Data to ALU for comparison
 			   `CUR_HL			<= INC_OUT;								// Update HL
-				FSM_STATE	<= STATE_GN1T1H;
+				FSM_STATE		<= STATE_GN1T1H;
 			end
 
 
@@ -1386,27 +1384,29 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 			STATE_GN1T1L:begin
 			   `CUR_F[7:1]		<= ALU_OUTFLAGS[7:1];					// Set flags except C
-				FSM_STATE.T<= STATE_T2H;	
+				FSM_STATE.T		<= STATE_T2H;	
+			end
+
+			STATE_GN1T2H: begin
+			   	ADDRESS_BUS		<= `CUR_BC;								// BC to address bus for INCREMENTER
+				INC_SET[0]		<= TRUE;								// Set incrementer to sub for BC count
 			end
 
 			STATE_GN1T2L: begin
-			   `CUR_F[FLAG_P]	<= `CUR_BC != 1;						// Set parity/overflow if BC will become 0
-				INC_DIR			<= TRUE;								// Set incrementer to sub for BC count
-				FSM_STATE.T<= STATE_T3H;
+			   `CUR_F[FLAG_P]	<= INC_EQ0;								// Set parity/overflow if BC will become 0
+			   `CUR_BC			<= INC_OUT;								// Update BC - 1
+				FSM_STATE.T		<= STATE_T3H;
 			end
 
 			STATE_GN1T3L:
-				FSM_STATE.T <= STATE_T4H;
+				FSM_STATE.T 	<= STATE_T4H;
 
 			STATE_GN1T4L: begin
-			   	ADDRESS_BUS		<= `CUR_BC;								// BC to address bus for INCREMENTER
-				FSM_STATE.T<= STATE_T5H;
+				FSM_STATE.T		<= STATE_T5H;
 			end
 
 			STATE_GN1T5L:begin											// If we are doing a REPEAT, move on to next cycle
-			   `CUR_BC			<= INC_OUT;								// Update BC - 1
-
-				if (OPCODE_REG[4] & `CUR_F[FLAG_P] & ~`CUR_F[FLAG_Z]) 
+				if (OPCODE_REG[4] & ~INC_EQ0 & ~`CUR_F[FLAG_Z]) 
 					FSM_STATE<= STATE_GN2T1H;
 				else
 					FSM_LAST_M	<= TRUE;								// Indicate instruction complete
@@ -1419,19 +1419,19 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 			STATE_GN2T1L: begin
 				ADDRESS_BUS		<= INC_OUT;								// PC - 1
-				FSM_STATE.T<= STATE_T2H;
+				FSM_STATE.T		<= STATE_T2H;
 			end
 
 			STATE_GN2T2L: begin
 			   `REG_PC			<= INC_OUT;								// PC - 2
-				FSM_STATE.T<= STATE_T3H;
+				FSM_STATE.T		<= STATE_T3H;
 			end
 
 			STATE_GN2T3L:
-				FSM_STATE.T<= STATE_T4H;							// Timing
+				FSM_STATE.T		<= STATE_T4H;							// Timing
 
 			STATE_GN2T4L:
-				FSM_STATE.T<= STATE_T5H;
+				FSM_STATE.T		<= STATE_T5H;
 
 			STATE_GN2T5L:
 				FSM_LAST_M		<= TRUE;								// Instruction complete
@@ -1455,7 +1455,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_MR1T1H: begin												// MR(3) PC to address bus to read displacement
 			ADDRESS_BUS			<=`REG_PC;
-		  { INC_DIR, INC_BITS }	<= { FALSE, TRUE };						// Set incrementer to add 16 bits
+		  	INC_SET				<= INC_ADD16;							// Set incrementer to add 16 bits
 		end
 
 		STATE_MR1T3L: begin
@@ -1473,7 +1473,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_GN1T1L: begin
 		   `REG_Z				<= ALU_RESULT;							// Low byte result to Z
-			FSM_STATE.T	<= STATE_T2H;
+			FSM_STATE.T			<= STATE_T2H;
 		end
 
 		STATE_GN1T2H: begin
@@ -1528,7 +1528,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_MR1T1H: begin												// MR(3) PC to address bus
 			ADDRESS_BUS				<=`REG_PC;
-			{ INC_DIR, INC_BITS }	<= { FALSE, TRUE };					// Set incrementer to add 16 bits
+			INC_SET					<= INC_ADD16;					// Set incrementer to add 16 bits
 		end
 
 		STATE_MR1T3H: begin												// Update PC and initialize ALU
@@ -1583,7 +1583,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_MR1T1H: begin												// MR(3) Read displacement
 			ADDRESS_BUS			<=`REG_PC;
-		  { INC_DIR, INC_BITS }	<= { FALSE, TRUE };						// Set incrementer to add 16 bits
+		  INC_SET				<= INC_ADD16;							// Set incrementer to add 16 bits
 		end
 
 		STATE_MR1T3L: begin
@@ -1601,7 +1601,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_GN1T1L: begin
 		   `REG_Z				<= ALU_RESULT;								// Low byte result to Z
-			FSM_STATE.T	<= STATE_T2H;
+			FSM_STATE.T			<= STATE_T2H;
 		end
 
 		STATE_GN1T2H: begin
@@ -1612,17 +1612,17 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_GN1T2L: begin
 		   `REG_W				<= ALU_RESULT;							// High byte result to W - Ignore flags
-			FSM_STATE.T	<= STATE_T3H;
+			FSM_STATE.T			<= STATE_T3H;
 		end
 
 		STATE_GN1T3L:
-			FSM_STATE.T	<= STATE_T4H;									// Timing
+			FSM_STATE.T			<= STATE_T4H;									// Timing
 
 		STATE_GN1T4L: 
-			FSM_STATE.T	<= STATE_T5H;
+			FSM_STATE.T			<= STATE_T5H;
 
 		STATE_GN1T5L:
-			FSM_STATE		<= STATE_MR2T1H;
+			FSM_STATE			<= STATE_MR2T1H;
 
 
 		STATE_MR2T1H: begin												// MR(4)
@@ -1903,8 +1903,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_M1T5L: begin												// As the Z80's incrementer is in use T1-T4
 			ADDRESS_BUS			<= REG.R16[REG16_INDEX];
-			INC_DIR				<= OPCODE_REG[3];						// Set incrementer add/sub for INC/DEC
-			INC_BITS			<= TRUE;
+			INC_SET				<= { TRUE, OPCODE_REG[3] };				// Set incrementer add/sub for INC/DEC
 			FSM_STATE.T	<= STATE_T6H;
 		end
 
@@ -1935,14 +1934,14 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 		STATE_M1T4L: begin
 			CC_INDEX			<= OPCODE_REG[5:3];						// Begin decoding CC
 			CC_INFLAGS			<= `CUR_F;
-			FSM_STATE		<= STATE_MR1T1H;						// We need to pick up the 2 byte address
+			FSM_STATE			<= STATE_MR1T1H;						// We need to pick up the 2 byte address
 		end
 
 
 
 		STATE_MR1T1H: begin												// MR(3) Read immediate low byte
-			ADDRESS_BUS				<= `REG_PC;
-		  { INC_DIR, INC_BITS }	<= { FALSE, TRUE};						// Set incrementer add
+			ADDRESS_BUS			<= `REG_PC;
+			INC_SET				<= INC_ADD16;							// Set incrementer add
 		end
 
 		STATE_MR1T3H: begin
@@ -1951,7 +1950,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 		end
 
 		STATE_MR1T3L: begin
-			FSM_STATE		<= STATE_MR2T1H;						// Another read for the high byte
+			FSM_STATE			<= STATE_MR2T1H;						// Another read for the high byte
 		end
 
 
@@ -1974,7 +1973,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 		case(FSM_STATE)
 
 		STATE_M1T4L: begin
-			FSM_STATE.T	<= STATE_T5H;							// We need to pick up the 1 byte displacement
+			FSM_STATE.T			<= STATE_T5H;							// We need to pick up the 1 byte displacement
 		end
 
 		STATE_M1T5H: begin												// Prepare for DEC B
@@ -1985,14 +1984,14 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_M1T5L: begin
 		   `CUR_B				<= ALU_RESULT;							// Result back to B
-			FSM_STATE		<= STATE_MR1T1H;						// We need to pick up the 1 byte displacement
+			FSM_STATE			<= STATE_MR1T1H;						// We need to pick up the 1 byte displacement
 		end
 
 
 
 		STATE_MR1T1H: begin												// MR(3) Read the displacement
 			ADDRESS_BUS			<= `REG_PC;
-		  { INC_DIR, INC_BITS }	<= { FALSE, TRUE};						// Set incrementer add
+			INC_SET				<= INC_ADD16;							// Set incrementer add
 		end
 
 		STATE_MR1T3L: begin												// Take jump if NZ, do not save flags
@@ -2016,7 +2015,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_GN1T1L: begin
 		   `REG_PCL				<= ALU_RESULT;							// Low byte result
-			FSM_STATE.T	<= STATE_T2H;
+			FSM_STATE.T			<= STATE_T2H;
 		end
 
 		STATE_GN1T2H: begin
@@ -2027,14 +2026,14 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_GN1T2L: begin
 		   `REG_PCH				<= ALU_RESULT;							// High byte result to PC - Ignore flags
-			FSM_STATE.T	<= STATE_T3H;
+			FSM_STATE.T			<= STATE_T3H;
 		end
 
 		STATE_GN1T3L:
-			FSM_STATE.T	<= STATE_T4H;							// Timing
+			FSM_STATE.T			<= STATE_T4H;							// Timing
 
 		STATE_GN1T4L:
-			FSM_STATE.T	<= STATE_T5H;
+			FSM_STATE.T			<= STATE_T5H;
 
 		STATE_GN1T5L:
 		   FSM_LAST_M			<= TRUE;
@@ -2055,8 +2054,8 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 
 		STATE_MR1T1H: begin												// MR(3) Read data byte
-			ADDRESS_BUS				<= `REG_PC;
-		  { INC_DIR, INC_BITS }		<= { FALSE, TRUE};					// Set incrementer add 16 bits
+			ADDRESS_BUS			<= `REG_PC;
+			INC_SET				<= INC_ADD16;							// Set incrementer add 16 bits
 		end
 
 		STATE_MR1T3H: begin
@@ -2081,7 +2080,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_GN1T1L: begin
 		   `REG_PCL				<= ALU_RESULT;							// Low byte result
-			FSM_STATE.T	<= STATE_T2H;
+			FSM_STATE.T			<= STATE_T2H;
 		end
 
 		STATE_GN1T2H: begin
@@ -2092,14 +2091,14 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_GN1T2L: begin
 		   `REG_PCH				<= ALU_RESULT;							// High byte result to W - Ignore flags
-			FSM_STATE.T	<= STATE_T3H;
+			FSM_STATE.T			<= STATE_T3H;
 		end
 
 		STATE_GN1T3L:
-			FSM_STATE.T	<= STATE_T4H;
+			FSM_STATE.T			<= STATE_T4H;
 
 		STATE_GN1T4L:
-			FSM_STATE.T	<= STATE_T5H;
+			FSM_STATE.T			<= STATE_T5H;
 
 		STATE_GN1T5L:
 		   FSM_LAST_M			<= TRUE;
@@ -2124,7 +2123,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_MR1T1H: begin												// MR(3) Read immediate low byte
 			ADDRESS_BUS			<= `REG_PC;
-		  { INC_DIR, INC_BITS }	<= { FALSE, TRUE};					// Set incrementer add 16 bits
+			INC_SET				<= INC_ADD16;							// Set incrementer add 16 bits
 		end
 
 		STATE_MR1T3H: begin
@@ -2154,7 +2153,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_MR2T4L: begin
 			ADDRESS_BUS			<= `REG_SP;								// Stack pointer to incrementer
-			INC_DIR				<= TRUE;								// Set to SUB
+			INC_SET[0]			<= TRUE;								// Set to SUB
 			FSM_STATE			<= STATE_MW1T1H;						// Now begin stacking the return address
 		end
 
@@ -2210,7 +2209,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_MR1T1H: begin												// MR(3) Read low byte
 			ADDRESS_BUS			<=`REG_SP;
-		  { INC_DIR, INC_BITS }	<= { FALSE, TRUE};					// Set incrementer add 16 bits
+			INC_SET				<= INC_ADD16;							// Set incrementer add 16 bits
 		end
 
 		STATE_MR1T3H: begin
@@ -2248,25 +2247,27 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 		end
 
 		STATE_M1T5L: begin
-		   `REG_WZ				<= { 10'b0, OPCODE_REG[5:3], 3'b0 };
+		   `REG_WZ				<= { 10'b0, OPCODE_REG[5:3], 3'b0 };	// Calculate the RST address based on opcode bits
+			ADDRESS_BUS			<= `REG_SP;								// Prepare to stack high byte
+			INC_SET				<= INC_SUB16;							// Set incrementer to sub
 			FSM_STATE			<= STATE_MW1T1H;						// Now stack the return address
 		end
 
 
 
 		STATE_MW1T1H: begin												// MW(3)
-			ADDRESS_BUS			<= `REG_SP - 16'd1;						// Stack high byte
-			DATA_OUT			<= `REG_PCH;
+			ADDRESS_BUS			<= INC_OUT;								// SP - 1
+			DATA_OUT			<= `REG_PCH;							// PC High byte
 		end
 
 		STATE_MW1T3L: begin												// Now write the high byte
-			FSM_STATE		<= STATE_MW2T1H;
+			FSM_STATE			<= STATE_MW2T1H;
 		end		
 
 
 
 		STATE_MW2T1H: begin												// MW(3)
-			ADDRESS_BUS			<= ADDRESS_BUS - 16'd1;					// Stack low byte
+			ADDRESS_BUS			<= INC_OUT;								// SP - 2
 			DATA_OUT			<= `REG_PCL;
 		end
 
@@ -2634,7 +2635,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 			STATE_MR1T1H: begin											// MR(3)
 				ADDRESS_BUS			<= `REG_PC;							// Read from this address
-			  { INC_DIR, INC_BITS }	<= { FALSE, TRUE};					// Set incrementer add 16 bits
+				INC_SET				<= INC_ADD16;						// Set incrementer add 16 bits
 			end
 
 			STATE_MR1T3H: begin
@@ -2709,11 +2710,11 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 		case(FSM_STATE)
 		
 		STATE_M1T4L: begin
-			FSM_STATE.T	<= STATE_T5H;							// Extra M1 cycle for something
+			FSM_STATE.T			<= STATE_T5H;							// Extra M1 cycle for something
 		end
 		
 		STATE_M1T5L: begin												// Begin IO read
-			FSM_STATE		<= STATE_IRT1H;
+			FSM_STATE			<= STATE_IRT1H;
 		end
 
 
@@ -2727,14 +2728,14 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 		end
 
 		STATE_IRT4L: begin
-			FSM_STATE		<= STATE_MW1T1H;						// Now write the byte to memory
+			FSM_STATE			<= STATE_MW1T1H;						// Now write the byte to memory
 		end
 
 
 
 		STATE_MW1T1H: begin												// MW(3)
 			ADDRESS_BUS			<= `CUR_HL;								// Write at address held in HL
-		  { INC_DIR, INC_BITS }	<= { OPCODE_REG[3], TRUE};				// Set incrementer add/sub 16 bits
+			INC_SET				<= { TRUE, OPCODE_REG[3] };				// Set incrementer add/sub 16 bits
 			ALU_OPCODE			<= ALU_SUB;
 			ALU_OP1				<=`CUR_B;								// Value of B reg
 			ALU_OP2				<= 1;									// Subtract 1
@@ -2748,7 +2749,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_MW1T3L: begin
 			if (OPCODE_REG[4] & ~`CUR_F[FLAG_Z])						// If repeat ...
-				FSM_STATE	<= STATE_GN1T1H;
+				FSM_STATE		<= STATE_GN1T1H;
 			else
 				FSM_LAST_M		<= TRUE;
 		end
@@ -2756,21 +2757,22 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_GN1T1L: begin
 			ADDRESS_BUS			<= `REG_PC;								// Step back and do the instruction again
-			FSM_STATE.T	<= STATE_T2H;
+			INC_SET[0]			<= TRUE;								// Set to SUB
+			FSM_STATE.T			<= STATE_T2H;
 		end
 
 		STATE_GN1T2L: begin
 			ADDRESS_BUS			<= INC_OUT;								// PC - 1
-			FSM_STATE.T	<= STATE_T3H;
+			FSM_STATE.T			<= STATE_T3H;
 		end
 
 		STATE_GN1T3L: begin
 		   `REG_PC				<= INC_OUT;								// PC - 2
-			FSM_STATE.T	<= STATE_T4H;
+			FSM_STATE.T			<= STATE_T4H;
 		end 
 
 		STATE_GN1T4L:
-			FSM_STATE.T	<= STATE_T5H;
+			FSM_STATE.T			<= STATE_T5H;
 
 		STATE_GN1T5L:
 			FSM_LAST_M			<= TRUE;								// Instruction complete
@@ -2783,7 +2785,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 		case(FSM_STATE)
 		
 		STATE_M1T4L: begin
-			FSM_STATE.T	<= STATE_T5H;							// Extra M1 cycle for something
+			FSM_STATE.T	<= STATE_T5H;									// Extra M1 cycle for something
 		end
 		
 		STATE_M1T5L: begin												// Begin memory read
@@ -2793,7 +2795,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_MR1T1H: begin												// MR(3)
 			ADDRESS_BUS			<= `CUR_HL;								// HL to address bus
-			{ INC_DIR, INC_BITS }	<= { OPCODE_REG[3], TRUE};			// Set incrementer add/sub 16 bits
+			INC_SET				<= { TRUE, OPCODE_REG[3]};				// Set incrementer add/sub 16 bits
 		end
 
 		STATE_MR1T3H: begin
@@ -2805,9 +2807,9 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_MR1T3L: begin
 		   `CUR_B				<= ALU_RESULT;
-		   `CUR_HL				<= INC_OUT;								// Need to update HL before address bus used for IO
 		   `CUR_F[7:1]			<= ALU_OUTFLAGS[7:1];					// Set flags except C
-			FSM_STATE		<= STATE_IWT1H;							// Now write the byte to IO
+		   `CUR_HL				<= INC_OUT;								// Need to update HL before address bus used for IO
+			FSM_STATE			<= STATE_IWT1H;							// Now write the byte to IO
 		end
 
 
@@ -2825,22 +2827,22 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 		
 		STATE_GN1T1L: begin
 			ADDRESS_BUS			<= `REG_PC;								// Step back and do the instruction again
-			INC_DIR				<= TRUE;
+			INC_SET[0]			<= TRUE;								// Set to SUB
 			FSM_STATE.T	<= STATE_T2H;
 		end
 
 		STATE_GN1T2L: begin
 			ADDRESS_BUS			<= INC_OUT;								// PC - 1
-			FSM_STATE.T	<= STATE_T3H;
+			FSM_STATE.T			<= STATE_T3H;
 		end
 
 		STATE_GN1T3L: begin
 		   `REG_PC				<= INC_OUT;								// PC - 2
-			FSM_STATE.T	<= STATE_T4H;
+			FSM_STATE.T			<= STATE_T4H;
 		end
 
 		STATE_GN1T4L:
-			FSM_STATE.T	<= STATE_T5H;
+			FSM_STATE.T			<= STATE_T5H;
 
 		STATE_GN1T5L:
 			FSM_LAST_M			<= TRUE;								// Instruction complete
@@ -2857,8 +2859,8 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_M1T4L: begin												// Pseudo M1 Cycle complete. Begin stacking PC
 			ADDRESS_BUS			<=`REG_SP;
-		  { INC_DIR, INC_BITS }	<= { TRUE, TRUE};						// Set incrementer sub 16 bits
-			FSM_STATE		<= STATE_MW1T1H;
+			INC_SET				<= INC_SUB16;						// Set incrementer sub 16 bits
+			FSM_STATE			<= STATE_MW1T1H;
 		end
 
 
