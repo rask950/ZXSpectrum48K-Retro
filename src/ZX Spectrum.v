@@ -107,7 +107,7 @@ ZX_Spectrum_MEM mem(
 ZX_Spectrum_Z80 z80(
 
 	.CLK(						CLK_7),
-	.RESET(						TRUE),									// Suspend CPU
+	.RESET(						ULA_RESET),									// Suspend CPU
 	
 	.DATA_BUS(					CPU_DATA_BUS),
 

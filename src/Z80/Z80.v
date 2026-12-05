@@ -17,9 +17,7 @@ module ZX_Spectrum_Z80 (
 	output reg					RD,										// Read reqeust (active low)
 	output reg					WR,										// Write request (active low)
 	output reg					RFSH,									// Refresh signal (active low)
-	output reg					HALT,									// Halt signal (active low)
-
-	output reg					[ 7: 0]	LED
+	output reg					HALT									// Halt signal (active low)
 );
 
 `include "..\\Global.vh"
@@ -176,8 +174,6 @@ Z80_CC ZCC (
 	////////////////////////////////////////////////////////////////////////////
 	// Main CPU processing
 
-assign  LED = OPCODE_REG;
-
 always @(posedge CLK) begin												// Sequential logic for main processor operation
 
 	if (RESET) begin
@@ -196,7 +192,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 		BITS					<= FALSE;
 		EXTD					<= FALSE;
 
-		FSM_STATE			<= STATE_M1T1H;							// Initialist state to begin M1
+		FSM_STATE			    <= STATE_M1T1H;							// Initialist state to begin M1
 		FSM_LAST_M				<= FALSE;
 
     end
