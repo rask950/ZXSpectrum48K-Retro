@@ -141,12 +141,11 @@ Z80_INCREMENTER ZINC (
 	// Condition code 
 
 	reg					[ 2: 0]	CC_INDEX;								// CC index NZ,Z,NC,C,PO,PE,P,M
-	reg					[ 7: 0]	CC_INFLAGS;								// Flags in
 	wire 	 					CC_RESULT;								// Result out
 
 Z80_CC ZCC (
 	.INDEX(						CC_INDEX),
-	.INFLAGS(					CC_INFLAGS),
+	.INFLAGS(				   `CUR_F),									// Current flags register
 	.RESULT(					CC_RESULT)
 );
 
@@ -462,7 +461,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
             EXTD           		<= TRUE;								// STATE for interrupt cycle
 			OPCODE_REG 			<= 8'hFF;
 		   `REG_WZ				<= 16'h0066;							// NMI handler address
-			FSM_STATE		<= STATE_NIT1H;							// NMI ack cycle
+			FSM_STATE			<= STATE_NIT1H;							// NMI ack cycle
 
 		end else if (~INT & IFF1) begin
 
@@ -470,12 +469,12 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
             EXTD           		<= TRUE;								// STATE for interrupt cycle
 			OPCODE_REG			<= 8'hFE;
 		   `REG_WZ				<= 16'h0038;							// INT 1 handler address
-			FSM_STATE		<= STATE_NIT1H;							// INT 1 ack cycle
+			FSM_STATE			<= STATE_NIT1H;							// INT 1 ack cycle
 
 		end else begin
 
             EXTD				<= FALSE;								// Clear the EXTD flag for next instruction
-			FSM_STATE		<= STATE_M1T1H;							// Start next M1 cycle
+			FSM_STATE			<= STATE_M1T1H;							// Start next M1 cycle
 
 		end
 
@@ -492,21 +491,21 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 	PLA_PF_IXIY: begin													// M1(4) IX/IY [DD/FD]
 		if (FSM_STATE == STATE_M1T4L) begin
 		  { IX, IY }			<= { OPCODE_REG[5], ~OPCODE_REG[5] };	// Set either IX or IY but not both
-			FSM_STATE.T 	<= STATE_T1H;							// Move next to M1 WITHOUT checking for interrupts
+			FSM_STATE.T 		<= STATE_T1H;							// Move next to M1 WITHOUT checking for interrupts
 		end
 	end
 
 	PLA_PF_EXTD: begin													// M1(4) EXTD [ED]
 		if (FSM_STATE == STATE_M1T4L) begin
 			EXTD				<= TRUE;								// Set the flag and get next opcode
-			FSM_STATE.T	<= STATE_T1H;							// Move next to M1 WITHOUT checking for interrupts
+			FSM_STATE.T			<= STATE_T1H;							// Move next to M1 WITHOUT checking for interrupts
 		end
 	end
 
 	PLA_PF_BITS: begin													// M1(4) BITS only [CB]
 		if (FSM_STATE == STATE_M1T4L) begin
 			BITS				<= TRUE;								// Set the flag and get next opcode
-			FSM_STATE.T	<= STATE_M1T1H;							// Move next to M1 WITHOUT checking for interrupts
+			FSM_STATE.T			<= STATE_M1T1H;							// Move next to M1 WITHOUT checking for interrupts
 		end
 	end
 
@@ -515,13 +514,13 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 		case(FSM_STATE)
 
 		STATE_M1T4L: begin												// M1 that read the CB prefix
-			FSM_STATE		<= STATE_MR1T1H;
+			FSM_STATE			<= STATE_MR1T1H;
 		end
 
 
 		STATE_MR1T1H: begin												// MR(3) Prepare to read displacement
 			ADDRESS_BUS			<=`REG_PC;
-		  	INC_SET				<= INC_ADD16;						// Set incrementer to add 16 bits
+		  	INC_SET				<= INC_ADD16;							// Set incrementer to add 16 bits
 		end
 
 		STATE_MR1T3L: begin
@@ -1949,7 +1948,6 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_M1T4L: begin
 			CC_INDEX			<= OPCODE_REG[5:3];						// Begin decoding CC
-			CC_INFLAGS			<= `CUR_F;
 			FSM_STATE			<= STATE_MR1T1H;						// We need to pick up the 2 byte address
 		end
 
@@ -2064,7 +2062,6 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_M1T4L: begin
 			CC_INDEX			<= { 1'b0, OPCODE_REG[4:3] };			// Begin decoding CC
-			CC_INFLAGS			<= `CUR_F;
 			FSM_STATE		<= STATE_MR1T1H;						// We need to pick up the 1 byte displacement
 		end
 
@@ -2132,7 +2129,6 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_M1T4L: begin
 			CC_INDEX			<= OPCODE_REG[5:3];						// Begin decoding CC
-			CC_INFLAGS			<= `CUR_F;
 			FSM_STATE		<= STATE_MR1T1H;						// We need to pick up the 2 byte address
 		end
 
@@ -2212,12 +2208,11 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		STATE_M1T5H: begin
 			CC_INDEX			<= OPCODE_REG[5:3];						// Begin decoding CC
-			CC_INFLAGS			<= `CUR_F;
 		end
 
 		STATE_M1T5L: begin
 			if (OPCODE_REG[0] | CC_RESULT)								// If taking the return
-				FSM_STATE	<= STATE_MR1T1H;						// We need to pick up the 2 byte address
+				FSM_STATE		<= STATE_MR1T1H;						// We need to pick up the 2 byte address
 			else
 				FSM_LAST_M		<= TRUE;								// else we're done
 		end
