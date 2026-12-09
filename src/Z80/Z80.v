@@ -47,7 +47,7 @@ module ZX_Spectrum_Z80 (
 
 	reg					[ 7: 0]	DATA_OUT;								// Data bus output reg
 
-	assign DATA_BUS =	   WR ? 8'bz : DATA_OUT;						// Tri-state data bus control based on WR signal
+	assign DATA_BUS =			WR ? 8'bz : DATA_OUT;					// Tri-state data bus control based on WR signal
 
 initial begin
 
@@ -91,11 +91,6 @@ end
 	reg					[ 2: 0]	CPU_REG_NUM;							// Register decode bus
 	reg					[ 4: 0]	REG8_INDEX;								// Decoded index for 8 bit regs
 	reg					[ 3: 0]	REG16_INDEX;							// Decoded index for 16 bit regs
-
-	REGS						REG;									// Register file
-
-	REGISTER					REG_PC;
-	REGISTER					REG_WZ;
 
 REG_DECODE ZREG(
 	.IY(						IY),
@@ -173,7 +168,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 		BITS					<= FALSE;
 		EXTD					<= FALSE;
 
-		FSM_STATE			<= STATE_M1T1H;							// Initialist state to begin M1
+		FSM_STATE				<= STATE_M1T1H;							// Initialist state to begin M1
 		FSM_LAST_M				<= FALSE;
 
     end
@@ -194,15 +189,15 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 	   `REG_PC					<= INC_OUT;								// Update PC
 		MREQ					<= ACTIVE;
 		RD						<= ACTIVE;								//	MREQ and RD go active
-		FSM_STATE.T		<= STATE_T2H;
+		FSM_STATE.T				<= STATE_T2H;
 	end
 
 	STATE_M1T2H: begin											    	// T2 - Process WAIT signal
-		FSM_STATE.T		<= STATE_T2L;
+		FSM_STATE.T				<= STATE_T2L;
 	end
 
 	STATE_M1T2L: begin													// Execute T2 again if WAIT is active
-		FSM_STATE.T 		<= WAIT ? STATE_T3H						// If wait is active, redo T2H else continue to T3H
+		FSM_STATE.T 			<= WAIT ? STATE_T3H						// If wait is active, redo T2H else continue to T3H
 										: STATE_T2H;
 	end
 
@@ -233,11 +228,11 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 	end																	// Instruction defines next state
 
 	STATE_M1T5H: begin													// T5 - a few instructions need this
-		FSM_STATE.T		<= STATE_T5L;
+		FSM_STATE.T				<= STATE_T5L;
 	end
 
 	STATE_M1T6H: begin											  		// T6 - even fewer need this
-		FSM_STATE.T		<= STATE_T6L;
+		FSM_STATE.T				<= STATE_T6L;
 	end
 
 	///////////////////////////////////////////////////////////////////////////
@@ -246,21 +241,21 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 	STATE_NIT1H: begin											    	// T1
 		ADDRESS_BUS 			<=`REG_PC;								// PC -> Address bus and incrementer (not used)
 		M1			    		<= ACTIVE;							    // M1 active
-		FSM_STATE.T		<= STATE_T1L;
+		FSM_STATE.T				<= STATE_T1L;
 	end
 
 	STATE_NIT1L: begin											    	// One half-cycle later ...
 		MREQ					<= ACTIVE;
 		RD						<= ACTIVE;								// MREQ and RD go active
-		FSM_STATE.T		<= STATE_T2H;									// PC NOT updated
+		FSM_STATE.T				<= STATE_T2H;									// PC NOT updated
 	end
 
 	STATE_NIT2H: begin										    		// T2 - Process WAIT signal
-		FSM_STATE.T		<= STATE_T2L;
+		FSM_STATE.T				<= STATE_T2L;
 	end
 
 	STATE_NIT2L: begin													// Execute T2 again if WAIT is active
-		FSM_STATE.T		<= WAIT ? STATE_T3H
+		FSM_STATE.T				<= WAIT ? STATE_T3H
 										: STATE_T2H;
 	end
 
