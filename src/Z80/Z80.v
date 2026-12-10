@@ -1849,8 +1849,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 		end
 
 		STATE_GN1T3L: begin
-			ALU_OPCODE			<= OPCODE_REG[3] ? ALU_ADC
-												 : ALU_SBC;
+			ALU_OPCODE			<= OPCODE_REG[3] ? ALU_ADC : ALU_SBC;
 			ALU_OP1				<= `CUR_L;
 			ALU_OP2				<= `REG_Z;
 			ALU_INFLAGS			<= `CUR_F;
@@ -1882,7 +1881,7 @@ always @(posedge CLK) begin												// Sequential logic for main processor op
 
 		endcase
 		
-		end
+	end
 
 	PLA_IDC_RR: begin													// M1(6) INC (bit3=0)/DEC (bit3=1) BC/DE/HL/IX/IY/SP
 
