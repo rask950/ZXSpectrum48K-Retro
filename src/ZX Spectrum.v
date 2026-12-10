@@ -1,3 +1,4 @@
+`timescale 1ns / 1ps
 
 ////////////////////////////////////////////////////////////////////////
 
@@ -25,7 +26,6 @@ module top(
 	inout						USB0_DN,
 	inout						USB1_DP,								// USB Data port 1
 	inout						USB1_DN
-
 );
 
 `include "..\Global.vh"

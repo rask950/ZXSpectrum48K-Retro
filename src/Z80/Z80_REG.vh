@@ -1,6 +1,16 @@
-// 
+
 
 `ifndef _REGS
+
+    typedef union packed {
+        reg [ 0:23][ 7: 0]R8;
+        reg [ 0:11][15: 0]R16;
+    } REGS;
+
+	typedef struct packed {
+		reg [ 7: 0]H;
+		reg [ 7: 0]L;
+	} REGISTER;
 
     `define REG_B   REG.R8[ 0]
     `define REG_C   REG.R8[ 1]
@@ -26,10 +36,11 @@
     `define REG_R   REG.R8[21]
     `define REG_SPH REG.R8[22]
     `define REG_SPL REG.R8[23]
-    `define REG_PCH REG.R8[24]
-    `define REG_PCL REG.R8[25]
-    `define REG_W   REG.R8[26]
-    `define REG_Z   REG.R8[27]
+
+    `define REG_PCH REG_PC.H
+    `define REG_PCL REG_PC.L
+    `define REG_W   REG_WZ.H
+    `define REG_Z   REG_WZ.L
 
     `define REG_BC  REG.R16[ 0]
     `define REG_DE  REG.R16[ 1]
@@ -43,8 +54,9 @@
     `define REG_IY  REG.R16[ 9]
     `define REG_IR  REG.R16[10]
     `define REG_SP  REG.R16[11]
-    `define REG_PC  REG.R16[12]
-    `define REG_WZ  REG.R16[13]
+
+    `define REG_PC  REG_PC
+    `define REG_WZ  REG_WZ
 
     `define CUR_A REG.R8[ EXA ? 14 : 6 ]
     `define CUR_F REG.R8[ EXA ? 15 : 7 ]

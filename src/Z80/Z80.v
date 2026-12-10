@@ -94,6 +94,9 @@ end
 
 	REGS						REG;									// Register file
 
+	REGISTER					REG_PC;
+	REGISTER					REG_WZ;
+
 REG_DECODE ZREG(
 	.IY(						IY),
 	.IX(						IX),

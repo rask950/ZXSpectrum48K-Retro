@@ -1,17 +1,12 @@
 `ifndef _FSM
 
-    typedef union packed {
-        reg [ 0:27][ 7: 0]R8;
-        reg [ 0:13][15: 0]R16;
-    } REGS;
-
 	typedef struct packed {
 		reg [ 3: 0]M;
 		reg [ 3: 0]T;
 	} FSM_REG;
 
 ////////////////////////////////////////////////////////////////////////////////
-// CPU states
+// CPU states				 --M-- -T--
 
 parameter STATE_IDLE	= 8'b00_00_0000;
 
